@@ -15,6 +15,8 @@
   --down-soft: #fdecec;
   --chart-up: #12a05c;
   --chart-down: #e0464c;
+  --chart-line: #1f5f5a;
+  --chart-fill: #eef6f4;
   --focus: #1a56db;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 41, 0.06), 0 4px 16px rgba(15, 23, 41, 0.06);
@@ -41,6 +43,8 @@
     --down-soft: #2e1416;
     --chart-up: #3ccf8a;
     --chart-down: #ff6b6f;
+    --chart-line: #5cc4b4;
+    --chart-fill: #13282a;
     --focus: #6d9bff;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     color-scheme: dark;
@@ -153,6 +157,28 @@ main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 80px; }
 .ranges button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; color: var(--muted); cursor: pointer; }
 .ranges button:hover { background: var(--bg-soft); color: var(--text); }
 .ranges button.active { color: var(--range-color, var(--up)); background: color-mix(in srgb, var(--range-color, var(--up)) 12%, transparent); }
+
+/* ---------- Account value (area) chart ---------- */
+.area-ranges { border-bottom: 0; padding-bottom: 0; margin-top: 18px; }
+.range-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 20px 0 8px; }
+.range-stats .k { color: var(--text); font-size: 14px; }
+.range-stats .v { font-size: 24px; font-weight: 500; letter-spacing: -0.01em; margin-top: 4px; white-space: nowrap; }
+.range-stats .s { color: var(--faint); font-size: 13px; margin-top: 2px; }
+.range-stats .arrow { font-weight: 700; margin-right: 4px; }
+.range-stats .arrow.up { color: var(--up); }
+.range-stats .arrow.down { color: var(--down); }
+.area-chart { height: 300px; margin: 8px 0 4px; }
+.area-chart .grid { stroke: var(--line); stroke-width: 1; }
+.area-chart .grid.zero { stroke: var(--line-strong); }
+.area-chart .tick { stroke: var(--line-strong); }
+.area-chart .ylab, .area-chart .xlab { fill: var(--muted); font-size: 12px; font-family: var(--font); }
+.area-chart .area-fill { fill: var(--chart-fill); }
+.area-chart .area-line { stroke: var(--chart-line); }
+.area-chart .area-dot { fill: var(--chart-line); stroke: var(--bg); stroke-width: 2; }
+.area-chart .vl { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 3 3; }
+.area-tip { position: absolute; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; box-shadow: var(--shadow); pointer-events: none; white-space: nowrap; }
+.area-tip .d { font-size: 12px; color: var(--muted); }
+.area-tip .v { font-weight: 700; }
 
 /* ---------- Stats ---------- */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -295,6 +321,7 @@ select.input { cursor: pointer; }
   main { padding: 20px 16px 100px; }
   .hero-value { font-size: 34px; }
   .chart { height: 220px; }
+  .area-chart { height: 240px; }
   .hide-sm { display: none; }
   .show-sm { display: flex; }
   .tabbar {
@@ -311,4 +338,6 @@ select.input { cursor: pointer; }
   .acct-select { max-width: 110px; }
   .table .nm { max-width: 150px; }
   .stats { grid-template-columns: 1fr 1fr; }
+  .range-stats { grid-template-columns: 1fr 1fr; }
+  .range-stats .v { font-size: 20px; }
 }

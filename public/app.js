@@ -333,8 +333,114 @@ function paint(el) {
   el.onpointercancel = hide;
 }
 
+// Account-value chart in the style of a brokerage statement: filled area
+// from $0, dollar gridlines, date axis, and a hover box with date and value.
+// Points: [{ y, day: 'YYYY-MM-DD', live }]
+function niceStep(span, count) {
+  const raw = span / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const n = raw / mag;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+}
+function axisMoney(v, step) {
+  if (v === 0) return '$0';
+  if (step >= 1e6) return `$${+(v / 1e6).toFixed(2)}M`;
+  if (step >= 1e3) return `$${+(v / 1e3).toFixed(1)}K`;
+  if (step >= 1) return `$${Math.round(v).toLocaleString('en-US')}`;
+  return `$${v.toFixed(2)}`;
+}
+function dateTicks(days) {
+  const n = days.length;
+  if (n < 2) return [];
+  const span = (Date.parse(days[n - 1]) - Date.parse(days[0])) / 86400000;
+  let ticks = [];
+  if (span > 500) {
+    for (let i = 1; i < n; i++) if (days[i].slice(0, 4) !== days[i - 1].slice(0, 4)) ticks.push([i, days[i].slice(0, 4)]);
+  } else if (span > 60) {
+    for (let i = 1; i < n; i++) {
+      if (days[i].slice(0, 7) === days[i - 1].slice(0, 7)) continue;
+      const d = wallDate(days[i]);
+      const m = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+      ticks.push([i, d.getUTCMonth() === 0 ? `${m} ${d.getUTCFullYear()}` : m]);
+    }
+  } else {
+    const k = Math.max(1, Math.round((n - 1) / 5));
+    for (let i = 0; i < n; i += k) ticks.push([i, fmtDay(days[i], { month: 'short', day: 'numeric' })]);
+  }
+  const every = Math.ceil(ticks.length / 7);
+  return ticks.filter((_, j) => j % every === 0);
+}
+
+function drawAreaChart(el, pts, opts = {}) {
+  el._area = { pts, opts };
+  if (!el._ro) {
+    el._ro = new ResizeObserver(() => el._area && paintArea(el));
+    el._ro.observe(el);
+  }
+  paintArea(el);
+}
+
+function paintArea(el) {
+  const { pts, opts } = el._area;
+  const W = el.clientWidth || 600;
+  const H = el.clientHeight || 300;
+  if (!pts.length) {
+    el.innerHTML = `<div class="empty">${esc(opts.emptyText || 'No data for this period yet')}</div>`;
+    return;
+  }
+  const maxV = Math.max(...pts.map((p) => p.y), 0);
+  const minV = Math.min(...pts.map((p) => p.y), 0);
+  const step = niceStep(Math.max(maxV - minV, 1), 4);
+  const top = Math.ceil(maxV / step) * step || step;
+  const bottom = Math.floor(minV / step) * step;
+  const yTicks = [];
+  for (let v = bottom; v <= top + step / 2; v += step) yTicks.push(v);
+  const labelW = Math.max(...yTicks.map((v) => axisMoney(v, step).length)) * 7.5 + 12;
+  const padL = labelW, padR = 6, padT = 8, padB = 26;
+  const n = pts.length;
+  const x = (i) => padL + (n === 1 ? (W - padL - padR) / 2 : (i * (W - padL - padR)) / (n - 1));
+  const y = (v) => padT + (1 - (v - bottom) / (top - bottom)) * (H - padT - padB);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join('');
+  const area = `${line}L${x(n - 1).toFixed(1)},${y(Math.max(bottom, 0))}L${x(0).toFixed(1)},${y(Math.max(bottom, 0))}Z`;
+  const xt = dateTicks(pts.map((p) => p.day));
+  el.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.ariaLabel || 'Account value')}">
+      ${yTicks.map((v) => `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" class="grid ${v === 0 ? 'zero' : ''}" /><text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end" class="ylab">${axisMoney(v, step)}</text>`).join('')}
+      ${xt.map(([i, lab]) => `<line x1="${x(i)}" x2="${x(i)}" y1="${H - padB}" y2="${H - padB + 5}" class="tick" /><text x="${x(i)}" y="${H - 6}" text-anchor="middle" class="xlab">${esc(lab)}</text>`).join('')}
+      <path d="${area}" class="area-fill" />
+      <path d="${line}" class="area-line" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      ${n === 1 ? `<circle cx="${x(0)}" cy="${y(pts[0].y)}" r="4" class="area-dot" />` : ''}
+      <g class="hover" style="display:none">
+        <line class="vl" y1="${padT}" y2="${H - padB}" />
+        <circle class="dot area-dot" r="5" />
+      </g>
+    </svg>
+    <div class="area-tip" style="display:none"></div>`;
+  const g = $('.hover', el), vl = $('.vl', el), dot = $('.dot', el), tip = $('.area-tip', el);
+  const show = (clientX) => {
+    const r = el.getBoundingClientRect();
+    const px = Math.min(Math.max(clientX - r.left, padL), W - padR);
+    const i = n === 1 ? 0 : Math.round(((px - padL) / (W - padL - padR)) * (n - 1));
+    const cx = x(i), cy = y(pts[i].y);
+    g.style.display = '';
+    vl.setAttribute('x1', cx); vl.setAttribute('x2', cx);
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', cy);
+    tip.style.display = '';
+    tip.innerHTML = `<div class="d">${pts[i].live ? 'Now' : fmtDay(pts[i].day)}</div><div class="v">${money(pts[i].y)}</div>`;
+    const tw = tip.offsetWidth;
+    const left = cx + 12 + tw > W ? cx - 12 - tw : cx + 12;
+    tip.style.left = Math.max(0, left) + 'px';
+    tip.style.top = Math.max(0, Math.min(cy - 52, H - padB - 52)) + 'px';
+  };
+  const hide = () => { g.style.display = 'none'; tip.style.display = 'none'; };
+  el.onpointermove = (e) => show(e.clientX);
+  el.onpointerdown = (e) => show(e.clientX);
+  el.onpointerleave = hide;
+  el.onpointercancel = hide;
+}
+
 function rangeButtons(el, ranges, current, up, onPick) {
-  el.style.setProperty('--range-color', up === false ? 'var(--chart-down)' : 'var(--chart-up)');
+  el.style.setProperty('--range-color', up == null ? 'var(--chart-line)' : up === false ? 'var(--chart-down)' : 'var(--chart-up)');
   el.innerHTML = ranges.map((r) => `<button data-r="${r}" class="${r === current ? 'active' : ''}" aria-pressed="${r === current}">${r}</button>`).join('');
   el.onclick = (e) => { const b = e.target.closest('button[data-r]'); if (b) onPick(b.dataset.r); };
 }
@@ -362,9 +468,10 @@ async function viewPortfolio(view, token) {
       <div>
         <div class="eyebrow">${mine ? `Hi ${esc(firstName())} — your portfolio` : `${esc(possessive(state.account))} portfolio`}</div>
         <div class="hero-value" id="hv">${money(t.value)}</div>
-        <div class="hero-change" id="hc"></div>
-        <div class="chart" id="chart"></div>
-        <div class="ranges" id="ranges"></div>
+        <div class="hero-change"><span class="${tone(t.dayChange)}">${money(t.dayChange, { sign: true })} (${pct(t.dayChangePct)})</span> <span class="lbl">Today</span></div>
+        <div class="ranges area-ranges" id="ranges"></div>
+        <div class="range-stats" id="rstats"></div>
+        <div class="chart area-chart" id="chart"></div>
 
         <div class="section-title" style="margin-top:28px">Summary</div>
         <div class="stats">
@@ -396,41 +503,39 @@ async function viewPortfolio(view, token) {
   $$('tbody tr[data-sym]', view).forEach((tr) => tr.addEventListener('click', () => (location.hash = '#/stock/' + encodeURIComponent(tr.dataset.sym))));
 
   const chartEl = $('#chart', view);
-  const hv = $('#hv', view), hc = $('#hc', view);
+  let rangeSeq = 0;
   const loadRange = async (r) => {
+    const mySeq = ++rangeSeq;
     store.set('cap.range', r);
+    rangeButtons($('#ranges', view), ['1W', '1M', '3M', 'YTD', '1Y', 'ALL'], r, null, loadRange);
     let h;
     try {
       h = await api(`${acctPath()}/history?range=${r}`);
     } catch (e) {
-      chartEl.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+      if (mySeq === rangeSeq) chartEl.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
       return;
     }
-    if (token !== state.renderToken) return;
+    if (token !== state.renderToken || mySeq !== rangeSeq) return; // a newer range was picked
     const pts = h.points;
-    const first = pts[0], lastP = pts[pts.length - 1];
-    // Change over the range, not counting money added or withdrawn.
-    // For "All", gain is simply value minus money added (matches Total gain).
-    const change = (a, b) => (r === 'ALL' ? b.value - b.netDeposits : (b.value - a.value) - (b.netDeposits - a.netDeposits));
-    const basis = (a, b) => (r === 'ALL' ? b.netDeposits : a.value + Math.max(0, b.netDeposits - a.netDeposits));
-    const describe = (b, label) => {
-      if (!first) return '';
-      const c = change(first, b), bs = basis(first, b);
-      return `<span class="${tone(c)}">${money(c, { sign: true })} (${pct(bs > 0 ? c / bs : 0)})</span> <span class="lbl">${label}</span>`;
-    };
-    const up = !lastP || change(first, lastP) >= 0;
-    hc.innerHTML = describe(lastP, RANGE_LABEL[r]);
-    rangeButtons($('#ranges', view), ['1W', '1M', '3M', 'YTD', '1Y', 'ALL'], r, up, loadRange);
-    drawChart(chartEl, pts.map((q) => ({ y: q.value, label: q.live ? 'Now' : fmtDay(q.day), raw: q })), {
-      up,
-      baseline: first?.value,
+    const first = pts[0], last = pts[pts.length - 1];
+    // Like a brokerage statement: ending = beginning + deposits/withdrawals + returns.
+    // "All" starts from $0, so every deposit counts and returns = value − money added.
+    const begin = r === 'ALL' || !first ? 0 : first.value;
+    const flows = !last ? 0 : r === 'ALL' ? last.netDeposits : last.netDeposits - first.netDeposits;
+    const end = last ? last.value : t.value;
+    const returns = end - begin - flows;
+    const basis = begin + Math.max(0, flows);
+    const rate = basis > 0 ? returns / basis : 0;
+    const asOf = last ? `as of ${fmtDay(last.day, { month: 'numeric', day: 'numeric', year: 'numeric' })}` : '';
+    const arrow = (n) => (Math.abs(n) < 0.005 ? '' : `<span class="arrow ${n > 0 ? 'up' : 'down'}" aria-hidden="true">${n > 0 ? '↑' : '↓'}</span>`);
+    $('#rstats', view).innerHTML = `
+      <div><div class="k">Beginning balance</div><div class="v">${money(begin)}</div><div class="s">${first ? (r === 'ALL' ? 'at the start' : fmtDay(first.day, { month: 'numeric', day: 'numeric', year: 'numeric' })) : ''}</div></div>
+      <div><div class="k">Cumulative returns</div><div class="v">${arrow(returns)}${money(Math.abs(returns))}</div><div class="s">${asOf}</div></div>
+      <div><div class="k">Rate of return</div><div class="v">${arrow(rate)}${pct(Math.abs(rate), { sign: false })}</div><div class="s">${asOf}</div></div>
+      <div><div class="k">Deposits and withdrawals</div><div class="v">${arrow(flows)}${money(Math.abs(flows))}</div><div class="s">${RANGE_LABEL[r].toLowerCase()}</div></div>`;
+    drawAreaChart(chartEl, pts.map((q) => ({ y: q.value, day: q.day, live: q.live })), {
       ariaLabel: `Account value, ${RANGE_LABEL[r]}`,
       emptyText: 'Your chart will appear after your first trade',
-      onHover: (pt) => {
-        if (!pt) { hv.textContent = money(t.value); hc.innerHTML = describe(lastP, RANGE_LABEL[r]); return; }
-        hv.textContent = money(pt.y);
-        hc.innerHTML = describe(pt.raw, pt.raw.live ? RANGE_LABEL[r] : r === 'ALL' ? 'total gain' : 'since ' + fmtDay(first.day, { month: 'short', day: 'numeric' }));
-      },
     });
   };
   loadRange(range);
@@ -511,11 +616,13 @@ async function viewStock(view, token, symbol) {
 
   // Chart
   const chartEl = $('#chart', view), hv = $('#hv', view), hc = $('#hc', view);
+  let rangeSeq = 0;
   const loadRange = async (r) => {
+    const mySeq = ++rangeSeq;
     store.set('cap.srange', r);
     let c;
     try { c = await api(`/chart/${encodeURIComponent(q.symbol)}?range=${r}`); } catch { c = { points: [] }; }
-    if (token !== state.renderToken) return;
+    if (token !== state.renderToken || mySeq !== rangeSeq) return;
     const pts = c.points;
     const base = r === '1D' ? q.previousClose ?? c.baseline : pts[0]?.close ?? c.baseline;
     const lastPx = r === '1D' || !pts.length ? q.price : pts[pts.length - 1].close;
