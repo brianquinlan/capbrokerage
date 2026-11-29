@@ -1,0 +1,26 @@
+# Build and deploy CAP Brokerage on every push (used by the Cloud Build trigger).
+# Only the code (container image) changes; the service keeps its settings:
+# service account, ADMIN_EMAILS, GOOGLE_CLIENT_ID, SESSION_SECRET, etc.
+substitutions:
+  _SERVICE: cap-brokerage
+  _REGION: us-west1
+  _IMAGE: us-west1-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/cap-brokerage
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_IMAGE}:${BUILD_ID}', '-t', '${_IMAGE}:latest', '.']
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '--all-tags', '${_IMAGE}']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ['run', 'deploy', '${_SERVICE}', '--image=${_IMAGE}:${BUILD_ID}', '--region=${_REGION}', '--quiet']
+
+images: ['${_IMAGE}:${BUILD_ID}']
+
+options:
+  logging: CLOUD_LOGGING_ONLY

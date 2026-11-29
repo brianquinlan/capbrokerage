@@ -9,3 +9,4 @@ test
 deploy.env.example
 deploy.ps1
 deploy.sh
+cloudbuild.yaml
