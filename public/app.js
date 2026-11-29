@@ -448,14 +448,6 @@ function rangeButtons(el, ranges, current, up, onPick) {
 const RANGE_LABEL = { '1D': 'Today', '1W': 'Past week', '1M': 'Past month', '3M': 'Past 3 months', YTD: 'Year to date', '1Y': 'Past year', ALL: 'All time', '5Y': 'Past 5 years' };
 
 // ---------------------------------------------------------------- portfolio
-const POPULAR = [
-  ['VOO', 'S&P 500 index fund (ETF)'],
-  ['VTI', 'Whole US stock market (ETF)'],
-  ['QQQ', 'Nasdaq-100 tech-heavy (ETF)'],
-  ['BND', 'US bonds (ETF)'],
-  ['VFIAX', 'S&P 500 mutual fund'],
-  ['AAPL', 'Apple'],
-];
 
 async function viewPortfolio(view, token) {
   const range = store.get('cap.range') || '1M';
@@ -464,11 +456,19 @@ async function viewPortfolio(view, token) {
   const t = p.totals;
   const mine = !isAdmin();
   view.innerHTML = `
-    <div class="grid">
-      <div>
-        <div class="eyebrow">${mine ? `Hi ${esc(firstName())} — your portfolio` : `${esc(possessive(state.account))} portfolio`}</div>
-        <div class="hero-value" id="hv">${money(t.value)}</div>
-        <div class="hero-change"><span class="${tone(t.dayChange)}">${money(t.dayChange, { sign: true })} (${pct(t.dayChangePct)})</span> <span class="lbl">Today</span></div>
+    <div class="portfolio">
+        <div class="top-row">
+          <div>
+            <div class="eyebrow">${mine ? `Hi ${esc(firstName())} — your portfolio` : `${esc(possessive(state.account))} portfolio`}</div>
+            <div class="hero-value" id="hv">${money(t.value)}</div>
+            <div class="hero-change"><span class="${tone(t.dayChange)}">${money(t.dayChange, { sign: true })} (${pct(t.dayChangePct)})</span> <span class="lbl">Today</span></div>
+          </div>
+          <div class="cash-card ${p.cash > 0.004 ? '' : 'empty'}">
+            <div class="cash-label">Cash to invest</div>
+            <div class="cash-value">${money(p.cash)}</div>
+            <div class="cash-note">${isAdmin() ? `<a href="#/transfers">Add or withdraw money ›</a>` : p.cash > 0.004 ? 'Ready to buy stocks and funds' : 'Ask a parent to add money'}</div>
+          </div>
+        </div>
         <div class="ranges area-ranges" id="ranges"></div>
         <div class="range-stats" id="rstats"></div>
         <div class="chart area-chart" id="chart"></div>
@@ -483,21 +483,7 @@ async function viewPortfolio(view, token) {
         ${p.warnings?.length ? `<div class="card" style="margin-top:16px"><h3>Spreadsheet warnings</h3><ul class="warn-list">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
 
         <div class="section-title">Holdings <small>Tap a row to trade</small></div>
-        ${p.positions.length ? `<div class="table-wrap">${holdingsTable(p)}</div>` : `<div class="empty-state"><b>No investments yet</b>Search for a stock or fund above, or pick one from the list to make your first trade.</div>`}
-      </div>
-      <aside class="side">
-        <div class="card">
-          <div class="eyebrow">Buying power</div>
-          <div class="hero-value" style="font-size:30px">${money(p.cash)}</div>
-          <div class="note" style="margin:4px 0 14px">Cash ready to invest. It doesn't earn interest.</div>
-          ${isAdmin() ? `<a class="btn block ghost" href="#/transfers">Add or withdraw money</a>` : `<div class="note">Need more? Ask a parent to add money.</div>`}
-        </div>
-        <div class="card">
-          <h3>Popular picks</h3>
-          <div class="rows">${POPULAR.map(([s, d]) => `<a class="row" href="#/stock/${s}"><span class="k"><b style="color:var(--text)">${s}</b> &nbsp;${d}</span><span class="v">›</span></a>`).join('')}</div>
-          <div class="note">Not advice — just common starting points.</div>
-        </div>
-      </aside>
+        ${p.positions.length ? `<div class="table-wrap">${holdingsTable(p)}</div>` : `<div class="empty-state"><b>No investments yet</b>Search for a stock or fund at the top of the page to make your first trade.</div>`}
     </div>`;
 
   $$('tbody tr[data-sym]', view).forEach((tr) => tr.addEventListener('click', () => (location.hash = '#/stock/' + encodeURIComponent(tr.dataset.sym))));
@@ -553,7 +539,6 @@ function holdingsTable(p) {
         <td><span class="${tone(h.gain)}">${money(h.gain, { sign: true })}</span><div class="sub ${tone(h.gain)}">${h.gainPct == null ? '' : pct(h.gainPct)}</div></td>
       </tr>`).join('')}
     </tbody>
-    <tfoot><tr><td>Cash</td><td class="hide-sm"></td><td class="hide-sm"></td><td>${money(p.cash)}</td><td></td></tr></tfoot>
   </table>`;
 }
 

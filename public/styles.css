@@ -17,6 +17,9 @@
   --chart-down: #e0464c;
   --chart-line: #1f5f5a;
   --chart-fill: #eef6f4;
+  --cash-bg: #e8f0ff;
+  --cash-ink: #1442b8;
+  --cash-line: #c9dafd;
   --focus: #1a56db;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 41, 0.06), 0 4px 16px rgba(15, 23, 41, 0.06);
@@ -45,6 +48,9 @@
     --chart-down: #ff6b6f;
     --chart-line: #5cc4b4;
     --chart-fill: #13282a;
+    --cash-bg: #132044;
+    --cash-ink: #9dbbff;
+    --cash-line: #26386b;
     --focus: #6d9bff;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     color-scheme: dark;
@@ -157,6 +163,19 @@ main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 80px; }
 .ranges button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; color: var(--muted); cursor: pointer; }
 .ranges button:hover { background: var(--bg-soft); color: var(--text); }
 .ranges button.active { color: var(--range-color, var(--up)); background: color-mix(in srgb, var(--range-color, var(--up)) 12%, transparent); }
+
+/* ---------- Portfolio top: balance + cash ---------- */
+.portfolio { max-width: 1000px; }
+.top-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+.cash-card {
+  background: var(--cash-bg); color: var(--cash-ink); border: 1px solid var(--cash-line);
+  border-radius: var(--radius); padding: 16px 22px; min-width: 240px;
+}
+.cash-card .cash-label { font-size: 14px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
+.cash-card .cash-value { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; margin: 2px 0 4px; }
+.cash-card .cash-note { font-size: 14px; opacity: 0.85; }
+.cash-card .cash-note a { color: inherit; font-weight: 700; }
+.cash-card.empty { background: var(--bg-soft); color: var(--muted); border-color: var(--line); }
 
 /* ---------- Account value (area) chart ---------- */
 .area-ranges { border-bottom: 0; padding-bottom: 0; margin-top: 18px; }
@@ -339,5 +358,7 @@ select.input { cursor: pointer; }
   .table .nm { max-width: 150px; }
   .stats { grid-template-columns: 1fr 1fr; }
   .range-stats { grid-template-columns: 1fr 1fr; }
+  .cash-card { width: 100%; }
+  .cash-card .cash-value { font-size: 30px; }
   .range-stats .v { font-size: 20px; }
 }
