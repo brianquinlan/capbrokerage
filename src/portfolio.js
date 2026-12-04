@@ -12,7 +12,9 @@
 //   SELL        shares -> cash                                 symbol, shares, price, amount
 //   OPENING     shares given without using cash (imported      symbol, shares, amount = cost basis
 //               from the old spreadsheet). Counts as money added.
-//   DIVIDEND    cash paid by a holding                         amount, symbol optional
+//   DIVIDEND    cash paid by a holding: a dividend, bond-fund   amount, symbol optional; when recorded
+//               interest or a capital gains distribution.      automatically also shares (held),
+//                                                              price (per share), incomeKey
 //   SPLIT       stock split; shares added (negative for a       symbol, shares (signed), ratio
 //               reverse split). Cost basis unchanged.
 //   ADJUST      a parent's correction of a mistake:             amount = cash change (signed),
@@ -30,7 +32,7 @@ export function sortLedger(txs) {
 }
 
 export function newState() {
-  return { cash: 0, positions: new Map(), realized: 0, netDeposits: 0, dividends: 0, appliedSplits: new Set(), warnings: [] };
+  return { cash: 0, positions: new Map(), realized: 0, netDeposits: 0, dividends: 0, appliedSplits: new Set(), appliedIncome: new Set(), warnings: [] };
 }
 
 const label = (tx) => `${tx.time || tx.day || ''} ${tx.type}${tx.symbol ? ' ' + tx.symbol : ''}`.trim();
@@ -56,6 +58,7 @@ export function applyTx(s, tx) {
     case 'DIVIDEND':
       s.cash += amount;
       s.dividends += amount;
+      if (tx.incomeKey) s.appliedIncome.add(tx.incomeKey);
       break;
     case 'OPENING': {
       const p = pos();
@@ -130,6 +133,7 @@ export function toSnapshot(s) {
     dividends: round2(s.dividends),
     positions: [...s.positions.values()].map((p) => ({ symbol: p.symbol, shares: round8(p.shares), cost: p.cost, since: p.since || null })),
     appliedSplits: [...s.appliedSplits].sort(),
+    appliedIncome: [...s.appliedIncome].sort(),
   };
 }
 
@@ -141,6 +145,7 @@ export function fromSnapshot(snap = {}) {
   s.dividends = Number(snap.dividends) || 0;
   for (const p of snap.positions || []) s.positions.set(p.symbol, { ...p });
   for (const k of snap.appliedSplits || []) s.appliedSplits.add(k);
+  for (const k of snap.appliedIncome || []) s.appliedIncome.add(k);
   return s;
 }
 

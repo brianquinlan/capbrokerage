@@ -6,6 +6,7 @@ import { MemoryMirror } from '../src/sheets.js';
 import { MarketData } from '../src/quotes.js';
 import { makeSessionCookie } from '../src/auth.js';
 import { demoLegacyTabs } from '../src/demo.js';
+import { round2 } from '../src/util.js';
 
 let server, base, store, market, mirror;
 
@@ -33,6 +34,7 @@ async function makeStore() {
 before(async () => {
   store = await makeStore();
   market = new MarketData('mock');
+  market.provider.incomeTable = {}; // no made-up dividends unless a test adds them
   mirror = new MemoryMirror({ legacy: demoLegacyTabs() });
   const app = createApp({ store, market, mirror });
   await new Promise((r) => (server = app.listen(0, r)));
@@ -170,6 +172,55 @@ test('stock splits are recorded once, automatically', async () => {
   await post('/accounts/Kid/trades', 'kid@example.com', { side: 'buy', symbol: 'VOO', amount: 1 });
   assert.equal((await recordSplits({ store, market }, 'Kid', (await store.getAccount('Kid')).snapshot, { force: true })).length, 0);
   market.provider.splitTable = {};
+});
+
+test('dividends, bond interest and capital gains are paid into cash, once', async () => {
+  const { recordIncome } = await import('../src/trading.js');
+  // Kid has held WM since February: 0.5 shares, 1 share after June's 2-for-1 split.
+  const at = (m, d) => Date.UTC(2026, m - 1, d, 13, 30);
+  market.cache.map.clear();
+  market.provider.splitTable = { WM: [{ t: at(6, 1), ratio: 2, label: '2:1' }] };
+  market.provider.incomeTable = {
+    WM: {
+      dividends: [
+        { t: at(1, 15), amount: 0.4 }, // before Kid owned WM
+        { t: at(4, 15), amount: 0.4 }, // Yahoo's split-adjusted $0.80 per pre-split share
+        { t: at(8, 14), amount: 0.41 },
+      ],
+      capitalGains: [{ t: at(9, 20), amount: 0.25 }],
+    },
+    VOO: { dividends: [{ t: at(3, 25), amount: 1.7 }] }, // Kid bought VOO later
+  };
+  const before = await json(get('/accounts/Kid/portfolio', 'kid@example.com'));
+  const added = await recordIncome({ store, market }, 'Kid', { force: true });
+  assert.deepEqual(
+    added.map((t) => [t.day, t.symbol, t.shares, t.amount]),
+    [
+      ['2026-04-15', 'WM', 0.5, 0.4],
+      ['2026-08-14', 'WM', 1, 0.41],
+      ['2026-09-20', 'WM', 1, 0.25],
+    ]
+  );
+  assert.equal((await recordIncome({ store, market }, 'Kid', { force: true })).length, 0);
+
+  const after = await json(get('/accounts/Kid/portfolio', 'kid@example.com'));
+  assert.equal(after.cash, round2(before.cash + 1.06));
+  assert.equal(after.totals.dividends, round2(before.totals.dividends + 1.06));
+  assert.equal(after.totals.netDeposits, before.totals.netDeposits); // income is a gain, not money put in
+  const acts = await json(get('/accounts/Kid/activity', 'kid@example.com'));
+  const cg = acts.find((a) => a.type === 'DIVIDEND' && a.day === '2026-09-20');
+  assert.equal(cg.kind, 'CG');
+  assert.equal(cg.price, 0.25);
+
+  // The account check still agrees with the history.
+  const { replay, compareSnapshot, toSnapshot } = await import('../src/portfolio.js');
+  const acct = await store.getAccount('Kid');
+  const replayed = replay(await store.getLedger('Kid', acct));
+  assert.deepEqual(compareSnapshot(acct.snapshot, replayed), []);
+  assert.deepEqual(toSnapshot(replayed).appliedIncome, acct.snapshot.appliedIncome);
+  market.provider.splitTable = {};
+  market.provider.incomeTable = {};
+  market.cache.map.clear();
 });
 
 test('parents manage who can sign in', async () => {

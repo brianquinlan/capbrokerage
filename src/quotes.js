@@ -9,7 +9,7 @@
 import YahooFinance from 'yahoo-finance2';
 import { HttpError, normalizeSymbol } from './util.js';
 
-const TTL = { quote: 20_000, search: 3_600_000, chart: 600_000, chartIntraday: 120_000, splits: 12 * 3_600_000 };
+const TTL = { quote: 20_000, search: 3_600_000, chart: 600_000, chartIntraday: 120_000, splits: 6 * 3_600_000 };
 
 class Cache {
   constructor() {
@@ -87,13 +87,22 @@ class YahooProvider {
         exchange: q.exchDisp || q.exchange,
       }));
   }
-  async splits(symbol, period1) {
-    const res = await this.yf.chart(symbol, { period1, interval: '1d', return: 'array' }, { validateResult: false });
-    return (res.events?.splits || []).map((e) => ({
-      t: typeof e.date === 'number' ? e.date * 1000 : new Date(e.date).getTime(),
-      ratio: e.numerator / e.denominator,
-      label: e.splitRatio || `${e.numerator}:${e.denominator}`,
-    }));
+  // Splits, dividends (including bond-fund interest, which Yahoo reports as
+  // dividends) and capital gains distributions since period1.
+  async events(symbol, period1) {
+    const res = await this.yf.chart(symbol, { period1, interval: '1d', events: 'div|split|capitalGain', return: 'object' }, { validateResult: false });
+    const ev = res.events || {};
+    const ms = (d) => (typeof d === 'number' ? d * 1000 : new Date(d).getTime());
+    const cash = (o) => Object.values(o || {}).map((e) => ({ t: ms(e.date), amount: Number(e.amount) }));
+    return {
+      splits: Object.values(ev.splits || {}).map((e) => ({
+        t: ms(e.date),
+        ratio: e.numerator / e.denominator,
+        label: e.splitRatio || `${e.numerator}:${e.denominator}`,
+      })),
+      dividends: cash(ev.dividends),
+      capitalGains: cash(ev.capitalGains),
+    };
   }
   async chart(symbol, { period1, interval }) {
     const res = await this.yf.chart(symbol, { period1, interval, return: 'array' }, { validateResult: false });
@@ -170,9 +179,34 @@ export class MockProvider {
       .map(([s, [name, type]]) => ({ symbol: s, name, quoteType: type, typeDisp: type, exchange: 'Mock' }))
       .slice(0, 10);
   }
-  // Tests can set provider.splitTable = { SYM: [{ t, ratio, label }] }.
-  async splits(symbol) {
-    return (this.splitTable?.[symbol] || []).map((x) => ({ ...x }));
+  // Tests can set provider.splitTable = { SYM: [{ t, ratio, label }] } and
+  // provider.incomeTable = { SYM: { dividends: [{ t, amount }], capitalGains: [...] } }.
+  // Without an incomeTable a few funds pay made-up regular dividends.
+  mockIncome(symbol, period1) {
+    const sched = { VTI: [3, 0.95], VOO: [3, 1.75], QQQ: [3, 0.7], VFIAX: [3, 1.8], BND: [1, 0.24], GOOG: [3, 0.21], WM: [3, 0.83], LMT: [3, 3.3] }[symbol];
+    if (!sched) return { dividends: [], capitalGains: [] };
+    const [every, amount] = sched;
+    const dividends = [];
+    const capitalGains = [];
+    const start = new Date(period1).getTime();
+    const d = new Date(start);
+    d.setUTCDate(1);
+    for (; d.getTime() <= Date.now(); d.setUTCMonth(d.getUTCMonth() + 1)) {
+      if ((d.getUTCMonth() + 1) % every !== 0) continue;
+      const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), every === 1 ? 2 : 20, 13, 30);
+      if (t < start || t > Date.now()) continue;
+      dividends.push({ t, amount });
+      if (symbol === 'VFIAX' && d.getUTCMonth() === 11) capitalGains.push({ t, amount: 2.5 });
+    }
+    return { dividends, capitalGains };
+  }
+  async events(symbol, period1) {
+    const income = this.incomeTable ? this.incomeTable[symbol] || {} : this.mockIncome(symbol, period1);
+    return {
+      splits: (this.splitTable?.[symbol] || []).map((x) => ({ ...x })),
+      dividends: (income.dividends || []).map((x) => ({ ...x })),
+      capitalGains: (income.capitalGains || []).map((x) => ({ ...x })),
+    };
   }
   async chart(symbol, { period1, interval }) {
     const step = { '5m': 300e3, '30m': 1800e3, '1h': 3600e3, '1d': 86400e3, '1wk': 7 * 86400e3 }[interval] || 86400e3;
@@ -247,24 +281,47 @@ export class MarketData {
     }
   }
 
-  // Stock splits since a date: [{ day: 'YYYY-MM-DD', ratio, label }]. Never throws.
-  async splits(symbol, sinceMs) {
+  // Splits, dividends and capital gains distributions since a date. Never throws.
+  //   splits:  [{ day: 'YYYY-MM-DD', ratio, label }]
+  //   income:  [{ day (ex-date), perShare, kind: 'DIV' | 'CG' }]
+  // Yahoo reports past payments per share in today's (split-adjusted) shares,
+  // so perShare is scaled back up to the shares that existed on that day.
+  async events(symbol, sinceMs) {
     const since = new Date(sinceMs);
     since.setUTCDate(1);
     since.setUTCHours(0, 0, 0, 0);
-    const key = `sp:${symbol}:${since.toISOString().slice(0, 10)}`;
+    const key = `ev:${symbol}:${since.toISOString().slice(0, 10)}`;
     const hit = this.cache.get(key);
     if (hit) return hit;
+    const day = (t) => new Date(t).toISOString().slice(0, 10);
     try {
-      const raw = await this.provider.splits(symbol, since);
-      const out = raw
+      const raw = await this.provider.events(symbol, since);
+      const splits = (raw.splits || [])
         .filter((e) => Number.isFinite(e.ratio) && e.ratio > 0 && e.ratio !== 1)
-        .map((e) => ({ day: new Date(e.t).toISOString().slice(0, 10), ratio: e.ratio, label: e.label }));
-      return this.cache.set(key, out, TTL.splits);
+        .map((e) => ({ day: day(e.t), ratio: e.ratio, label: e.label }));
+      const later = (d) => splits.filter((s) => s.day > d).reduce((f, s) => f * s.ratio, 1);
+      const income = [
+        ...(raw.dividends || []).map((e) => ({ ...e, kind: 'DIV' })),
+        ...(raw.capitalGains || []).map((e) => ({ ...e, kind: 'CG' })),
+      ]
+        .filter((e) => Number.isFinite(e.t) && Number.isFinite(e.amount) && e.amount > 0)
+        .map((e) => ({ day: day(e.t), perShare: Math.round(e.amount * later(day(e.t)) * 1e6) / 1e6, kind: e.kind }))
+        .sort((a, b) => a.day.localeCompare(b.day));
+      return this.cache.set(key, { splits, income }, TTL.splits);
     } catch (err) {
-      console.error(`Split lookup failed for ${symbol}:`, err.message);
-      return this.cache.set(key, [], 300_000);
+      console.error(`Event lookup failed for ${symbol}:`, err.message);
+      return this.cache.set(key, { splits: [], income: [] }, 300_000);
     }
+  }
+
+  // Stock splits since a date: [{ day: 'YYYY-MM-DD', ratio, label }]. Never throws.
+  async splits(symbol, sinceMs) {
+    return (await this.events(symbol, sinceMs)).splits;
+  }
+
+  // Dividends, bond-fund interest and capital gains distributions since a date. Never throws.
+  async income(symbol, sinceMs) {
+    return (await this.events(symbol, sinceMs)).income;
   }
 
   async chart(symbol, period1, interval) {

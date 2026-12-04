@@ -30,7 +30,7 @@ Each account (Connor, Alex, Pavel, ...) has a history of transactions:
 | `OPENING` | Starting shares imported from the old spreadsheet (amount = cost basis) |
 | `SPLIT` | A stock split, recorded automatically: shares added, cost unchanged |
 | `ADJUST` | A parent's correction (cash, shares and/or cost basis) with a required note |
-| `DIVIDEND` | Cash paid by a holding (not recorded automatically) |
+| `DIVIDEND` | Cash paid by a holding — a dividend, bond-fund interest or a capital gains distribution — recorded automatically |
 
 - **Cash** earns no interest.
 - **Cost basis** uses the average-cost method, like most brokerages do for funds.
@@ -42,6 +42,14 @@ Each account (Connor, Alex, Pavel, ...) has a history of transactions:
   account held the stock, records a `SPLIT` transaction for the extra shares.
   It's in the history and the spreadsheet copy like anything else, and the
   value chart doesn't show a fake drop on the split date.
+- **Dividends and interest**: the app checks Yahoo's payment history for
+  everything an account holds or has held, and pays each dividend, bond-fund
+  interest payment and capital gains distribution into **cash** (they are not
+  reinvested). Shares count if they were held at the end of the day before the
+  ex-dividend date, like at a real brokerage. Yahoo doesn't give the payment
+  date, so the payment is recorded on the ex-dividend date. Each payment is a
+  `DIVIDEND` transaction showing the shares and the amount per share, and
+  counts toward total gain. Payments that round to less than a cent are skipped.
 - **Mistakes** are fixed with **Transfers → Correction** (parents only), never
   by editing history, so the history always explains the balances. The Setup
   page's **Account check** replays every account's history and confirms it

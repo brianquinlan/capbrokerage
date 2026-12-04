@@ -89,6 +89,23 @@ test('valueHistory replays the history against daily closes', () => {
   assert.deepEqual(pts.map((p) => [p.day, p.value]), [['2026-02-02', 100], ['2026-02-03', 100], ['2026-02-04', 110], ['2026-02-05', 115]]);
 });
 
+test('DIVIDEND pays into cash, counts as a gain and remembers which payment it was', () => {
+  const s = replay([
+    tx('2026-01-01 10:00:00', 'DEPOSIT', '', 0, 0, 100),
+    tx('2026-01-02 10:00:00', 'BUY', 'BND', 1, 74, 74),
+    tx('2026-02-02 06:00:00', 'DIVIDEND', 'BND', 1, 0.24, 0.24, { incomeKey: 'BND:2026-02-02:DIV' }),
+  ]);
+  assert.equal(s.cash, 26.24);
+  assert.equal(s.dividends, 0.24);
+  assert.equal(s.netDeposits, 100);
+  assert.equal(s.positions.get('BND').shares, 1);
+  assert.equal(s.positions.get('BND').cost, 74);
+  const back = fromSnapshot(toSnapshot(s));
+  assert.ok(back.appliedIncome.has('BND:2026-02-02:DIV'));
+  const sum = summarize(s, { BND: { price: 74, change: 0 } });
+  assert.equal(sum.totals.allTimeGain, 0.24);
+});
+
 test('valueHistory has no fake drop at a split (Yahoo closes are split-adjusted)', () => {
   const txs = [
     tx('2026-04-01 09:00:00', 'DEPOSIT', '', 0, 0, 80),

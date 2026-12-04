@@ -767,7 +767,15 @@ const ACT = {
   DEPOSIT: (t) => ({ ic: '$', cls: 'cash', title: 'Money added', detail: '', amt: '+' + money(t.amount), amtCls: 'up' }),
   WITHDRAWAL: (t) => ({ ic: '$', cls: 'cash', title: 'Money withdrawn', detail: '', amt: '−' + money(t.amount), amtCls: 'down' }),
   OPENING: (t) => ({ ic: '★', cls: '', title: `Starting shares of <a href="#/stock/${encodeURIComponent(t.symbol)}">${esc(t.symbol)}</a>`, detail: `${shares(t.shares)} shares · cost ${money(t.amount)}`, amt: money(t.amount), amtCls: '' }),
-  DIVIDEND: (t) => ({ ic: 'D', cls: 'cash', title: `Dividend${t.symbol ? ' from ' + esc(t.symbol) : ''}`, detail: '', amt: '+' + money(t.amount), amtCls: 'up' }),
+  DIVIDEND: (t) => ({
+    ic: 'D',
+    cls: 'cash',
+    title: `${t.kind === 'CG' ? 'Capital gains distribution' : 'Dividend'}${t.symbol ? ` from <a href="#/stock/${encodeURIComponent(t.symbol)}">${esc(t.symbol)}</a>` : ''}`,
+    detail: t.shares && t.price ? `${shares(t.shares)} shares × $${(+t.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} · paid into cash` : 'Paid into cash',
+    amt: '+' + money(t.amount),
+    amtCls: 'up',
+    hideNote: t.by === 'automatic',
+  }),
   SPLIT: (t) => ({ ic: '×', cls: '', title: `<a href="#/stock/${encodeURIComponent(t.symbol)}">${esc(t.symbol)}</a> stock split${t.ratio ? ` ${splitLabel(t.ratio)}` : ''}`, detail: `${t.shares >= 0 ? '+' : '−'}${shares(Math.abs(t.shares))} shares · nothing was bought or sold`, amt: '', amtCls: '', hideNote: true }),
   ADJUST: (t) => {
     const parts = [];

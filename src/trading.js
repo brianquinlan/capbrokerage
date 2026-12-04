@@ -1,11 +1,11 @@
-// Everything that changes an account: trades, cash transfers, corrections and
-// stock splits. Each runs inside store.commit(), which reads the account's
+// Everything that changes an account: trades, cash transfers, corrections,
+// stock splits and dividends. Each runs inside store.commit(), which reads the account's
 // current state, records the new transaction(s) and updates the balances in
 // one atomic step.
 
 import crypto from 'node:crypto';
 import { config } from './config.js';
-import { replay } from './portfolio.js';
+import { replay, newState, applyTx, sortLedger } from './portfolio.js';
 import { HttpError, round2, round8, nowWallClock, wallToMs, dayOf, money, sharesStr, normalizeSymbol, DUST_SHARES } from './util.js';
 
 export function newTx(fields) {
@@ -184,3 +184,88 @@ export async function recordSplits({ store, market }, account, snapshot, { force
   }
   return added;
 }
+
+// Pays dividends, bond-fund interest and capital gains distributions into cash,
+// using Yahoo's payment history. Shares count if they were held at the end of
+// the day before the ex-dividend date, like at a real brokerage. Yahoo doesn't
+// give the payment date, so the cash is recorded on the ex-dividend date. Each
+// payment is recorded once (tracked in the snapshot's appliedIncome). Returns
+// the DIVIDEND transactions added.
+const lastIncomeCheck = new Map();
+export async function recordIncome({ store, market }, account, { force = false } = {}) {
+  const key = account.toLowerCase();
+  if (!force && Date.now() - (lastIncomeCheck.get(key) || 0) < 10 * 60_000) return [];
+  lastIncomeCheck.set(key, Date.now());
+
+  const acct = await store.getAccount(account);
+  if (!acct) return [];
+  const today = dayOf(wallToMs(nowWallClock(config.timezone)));
+  const applied = new Set(acct.snapshot?.appliedIncome || []);
+  const ledger = sortLedger(await store.getLedger(acct.name, acct));
+
+  // Every symbol the account has ever held, from the first day it was held.
+  const firstHeld = {};
+  for (const t of ledger) if (t.symbol && t.type !== 'DIVIDEND' && !(t.symbol in firstHeld)) firstHeld[t.symbol] = t.day;
+
+  const found = [];
+  await Promise.all(
+    Object.entries(firstHeld).map(async ([symbol, first]) => {
+      for (const e of await market.income(symbol, Date.parse(first) - 86400000)) {
+        const k = `${symbol}:${e.day}:${e.kind}`;
+        if (e.day > first && e.day <= today && !applied.has(k)) found.push({ symbol, ...e, key: k });
+      }
+    })
+  );
+  if (!found.length) return [];
+  found.sort((a, b) => a.day.localeCompare(b.day) || a.key.localeCompare(b.key));
+
+  // Shares held at the end of the day before each ex-date.
+  const heldBefore = (txs, items) => {
+    const s = newState();
+    let i = 0;
+    return items.map((c) => {
+      while (i < txs.length && txs[i].day < c.day) applyTx(s, txs[i++]);
+      return s.positions.get(c.symbol)?.shares || 0;
+    });
+  };
+  const heldNow = heldBefore(ledger, found);
+  const candidates = found.filter((c, i) => heldNow[i] >= DUST_SHARES);
+  if (!candidates.length) return [];
+
+  try {
+    const { txs } = await store.commit(account, async (state, { loadLedger }) => {
+      const todo = candidates.filter((c) => !state.appliedIncome.has(c.key));
+      const held = heldBefore(sortLedger(await loadLedger()), todo);
+      const out = [];
+      todo.forEach((c, i) => {
+        const amount = round2(held[i] * c.perShare);
+        if (held[i] < DUST_SHARES || amount <= 0) {
+          state.appliedIncome.add(c.key); // too small to pay anything
+          return;
+        }
+        const what = c.kind === 'CG' ? 'Capital gains distribution' : 'Dividend';
+        out.push(
+          newTx({
+            time: `${c.day} 06:00:00`,
+            type: 'DIVIDEND',
+            symbol: c.symbol,
+            shares: round8(held[i]),
+            price: c.perShare,
+            amount,
+            incomeKey: c.key,
+            by: 'automatic',
+            note: `${what} from ${c.symbol}: ${perShareStr(c.perShare)} per share on ${sharesStr(held[i])} shares`,
+          })
+        );
+      });
+      return out;
+    });
+    return txs;
+  } catch (err) {
+    console.error(`Recording dividends for ${account} failed:`, err.message);
+    return [];
+  }
+}
+
+// Per-share payments often have more than two decimals ($0.2431).
+const perShareStr = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });

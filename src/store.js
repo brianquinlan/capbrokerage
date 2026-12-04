@@ -4,7 +4,7 @@
 //   users/{email}                          { email, name, role: 'admin'|'child', account }
 //   accounts/{id}                          { name, seq, snapshot, createdAt, updatedAt }
 //   accounts/{id}/transactions/{000001}    { seq, id, time, ts, day, type, symbol, shares,
-//                                            price, amount, cost, ratio, splitKey, by, note }
+//                                            price, amount, cost, ratio, splitKey, incomeKey, by, note }
 //
 // Every change goes through commit(): inside one Firestore transaction it reads
 // the account, lets the caller decide what to record, appends the new
@@ -26,7 +26,7 @@ export function validateAccountName(name) {
   return n;
 }
 
-const TX_FIELDS = ['seq', 'id', 'time', 'ts', 'day', 'type', 'symbol', 'shares', 'price', 'amount', 'cost', 'ratio', 'splitKey', 'by', 'note'];
+const TX_FIELDS = ['seq', 'id', 'time', 'ts', 'day', 'type', 'symbol', 'shares', 'price', 'amount', 'cost', 'ratio', 'splitKey', 'incomeKey', 'by', 'note'];
 function cleanTx(tx) {
   const out = {};
   for (const k of TX_FIELDS) if (tx[k] !== undefined && tx[k] !== null && tx[k] !== '') out[k] = tx[k];

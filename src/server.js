@@ -8,7 +8,7 @@ import { SheetsMirror } from './sheets.js';
 import { MarketData, SYMBOL_RANGES } from './quotes.js';
 import { Directory, readSession, setSessionCookie, clearSessionCookie, verifyGoogleCredential, canonicalAccount } from './auth.js';
 import { summarize, fromSnapshot, rangeStart, valueHistory, RANGES } from './portfolio.js';
-import { placeTrade, transferCash, adjustAccount, recordSplits } from './trading.js';
+import { placeTrade, transferCash, adjustAccount, recordSplits, recordIncome } from './trading.js';
 import { getSetupStatus, importOpeningBalances, rebuildAccount, saveUser, deleteUser, scheduleMirror, syncMirrorNow } from './setup.js';
 import { HttpError, normalizeSymbol, dayOf, wallToMs, nowWallClock } from './util.js';
 import { demoStore, demoMirror } from './demo.js';
@@ -109,9 +109,14 @@ export function createApp({ store, market, mirror } = {}) {
 
   async function portfolioFor(name) {
     let acct = await store.getAccount(name);
-    if (acct && (await recordSplits(ctx, acct.name, acct.snapshot)).length) {
-      acct = await store.getAccount(name);
-      changed();
+    if (acct) {
+      // Splits first, so dividends are paid on the right number of shares.
+      const splits = await recordSplits(ctx, acct.name, acct.snapshot);
+      const income = await recordIncome(ctx, acct.name);
+      if (splits.length || income.length) {
+        acct = await store.getAccount(name);
+        changed();
+      }
     }
     const state = fromSnapshot(acct?.snapshot);
     const quotes = await market.getQuotesSafe([...state.positions.keys()]);
@@ -158,6 +163,7 @@ export function createApp({ store, market, mirror } = {}) {
         amount: t.amount,
         cost: t.cost || 0,
         ratio: t.ratio || null,
+        kind: t.incomeKey ? t.incomeKey.split(':').pop() : null,
         note: t.note,
         by: t.by,
         byName: t.by === 'automatic' ? '' : names[t.by] || (t.by ? t.by.split('@')[0] : ''),
