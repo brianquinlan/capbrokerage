@@ -49,6 +49,18 @@ export const config = {
   ),
 
   minTrade: Number(process.env.MIN_TRADE || 0.01),
+
+  // Trade confirmation emails (sent when a kid buys or sells). Off unless SMTP_HOST is set.
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number(process.env.SMTP_PORT || 465),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+  },
+  // Who the email is from: an address, or "Name <address>". Defaults to SMTP_USER.
+  mailFrom: process.env.MAIL_FROM || '',
+  // Who gets a blind copy of every confirmation. Defaults to ADMIN_EMAILS.
+  mailBcc: list(process.env.MAIL_BCC || process.env.ADMIN_EMAILS).map((e) => e.toLowerCase()),
 };
 
 export function validateConfig() {
@@ -65,5 +77,7 @@ export function configWarnings() {
   const w = [];
   if (!config.googleClientId && !config.devLogin) w.push('GOOGLE_CLIENT_ID is not set, so nobody can sign in yet');
   if (!config.spreadsheetId && config.store !== 'memory') w.push('SPREADSHEET_ID is not set, so no spreadsheet copy will be kept');
+  if (!config.smtp.host && config.store !== 'memory') w.push('SMTP_HOST is not set, so trade confirmation emails are off');
+  if (config.smtp.host && !(config.mailFrom || config.smtp.user)) w.push('Set MAIL_FROM or SMTP_USER so trade confirmation emails have a From address');
   return w;
 }

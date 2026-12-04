@@ -43,7 +43,7 @@ done
 
 gcloud run deploy "$SERVICE" --source . --region "$REGION" --service-account "$SA" \
   --allow-unauthenticated --max-instances 3 --min-instances 0 --memory 512Mi --cpu 1 \
-  --set-env-vars "^;^SPREADSHEET_ID=${SPREADSHEET_ID:-};GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-};ADMIN_EMAILS=${ADMIN_EMAILS};SESSION_SECRET=${SESSION_SECRET};APP_TIMEZONE=${APP_TIMEZONE:-America/Los_Angeles}" \
+  --set-env-vars "^;^SPREADSHEET_ID=${SPREADSHEET_ID:-};GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-};ADMIN_EMAILS=${ADMIN_EMAILS};SESSION_SECRET=${SESSION_SECRET};APP_TIMEZONE=${APP_TIMEZONE:-America/Los_Angeles};SMTP_HOST=${SMTP_HOST:-};SMTP_PORT=${SMTP_PORT:-};SMTP_USER=${SMTP_USER:-};SMTP_PASS=${SMTP_PASS:-};MAIL_FROM=${MAIL_FROM:-};MAIL_BCC=${MAIL_BCC:-}" \
   --quiet
 
 URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
