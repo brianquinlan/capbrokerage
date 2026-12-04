@@ -76,6 +76,10 @@ you pick a user from a list, so you can see both the parent view and a kid's
 view. To use real prices with the sample data, run
 `$env:QUOTES="yahoo"; npm run dev` (PowerShell).
 
+Emails aren't sent in this mode. Sign in as a kid, make a trade, then open
+http://localhost:8080/dev/email to see the confirmation email it would have
+sent.
+
 Run the tests with `npm test`.
 
 ---
@@ -180,6 +184,40 @@ Done. Send the kids the URL. On a phone it also works well saved to the home
 screen. The spreadsheet's People, Transactions and Holdings tabs fill in
 automatically.
 
+### 7. Trade confirmation emails (optional)
+
+When a kid buys or sells, the app can email them a trade confirmation laid out
+like a real brokerage's (order number, quantity, price, commission, settlement
+date, cash afterwards) but plainly from CAP Brokerage, with a blind copy to
+you. Trades a parent makes don't send one.
+
+It sends through any SMTP server. With Gmail:
+
+1. Turn on 2-Step Verification for the Google account that will send the
+   emails, then create an app password at
+   https://myaccount.google.com/apppasswords.
+2. Add the settings to the Cloud Run service, typing the app password without
+   its spaces (use your own region and service name if you changed them):
+   ```powershell
+   gcloud run services update cap-brokerage --region us-west1 --update-env-vars "SMTP_HOST=smtp.gmail.com,SMTP_PORT=465,SMTP_USER=you@gmail.com,SMTP_PASS=abcdefghijklmnop"
+   ```
+   This adds these settings and keeps the service's other ones. Deploys from
+   `cloudbuild.yaml` only change the code, so they keep them too.
+
+The emails come from "CAP Brokerage" at `SMTP_USER`. The blind copy goes to
+`ADMIN_EMAILS`. To send it somewhere else, add `MAIL_BCC` the same way. For
+several addresses, start the value with `^;^` so gcloud doesn't split it at
+the commas: `--update-env-vars "^;^MAIL_BCC=a@example.com,b@example.com"`.
+
+If you deploy with `.\deploy.ps1`, put the same settings in `deploy.env`
+instead (the block is in `deploy.env.example`). That script replaces all of
+the service's settings each time it runs, so anything missing from
+`deploy.env` is removed.
+
+If an email can't be sent, the trade still goes through and the error is in
+the Cloud Run logs. Like `SESSION_SECRET`, the password is stored as an
+environment variable on the Cloud Run service.
+
 ---
 
 ## Day to day
@@ -190,6 +228,8 @@ automatically.
 - **Buying and selling** is in dollars. Type an amount (or tap $5 / $10 / 25% /
   Sell all), review, confirm. Orders fill immediately at the current price;
   when the market is closed they use the last price. Fractional shares are fine.
+  If emails are set up (step 7), the kid gets a trade confirmation and you get
+  a blind copy.
 - **Parents** also get an account switcher, **Family** (all accounts at a
   glance), **Transfers** (add money / withdraw / correction) and **Setup**
   (people, import, spreadsheet copy, account check).
@@ -250,6 +290,9 @@ src/portfolio.js  turns transactions into cash, positions, gains and the value c
 src/trading.js    buy/sell, transfers, corrections, automatic stock splits
 src/sheets.js     the read-only spreadsheet copy and reading the old tabs
 src/setup.js      Setup page: people, import, spreadsheet copy, account check
+src/mail.js       trade confirmation emails (SMTP), BCC to parents
+src/confirmation.js  what the trade confirmation email looks like
+src/assets/       the logo used in emails
 src/quotes.js     market data (Yahoo Finance) with caching
 src/auth.js       Google sign-in, allowlist, login cookie
 src/dev.js        `npm run dev` (demo data)

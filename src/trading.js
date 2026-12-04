@@ -46,7 +46,7 @@ export async function placeTrade({ store, market, user, account, side, symbol, a
   const requested = all && side === 'sell' ? null : parseAmount(amount);
   if (requested != null && requested < config.minTrade) throw new HttpError(400, `The smallest order is ${money(config.minTrade)}.`);
 
-  const { txs } = await store.commit(account, (state) => {
+  const { txs, snapshot } = await store.commit(account, (state) => {
     let shares, dollars;
     if (side === 'buy') {
       dollars = requested;
@@ -83,7 +83,7 @@ export async function placeTrade({ store, market, user, account, side, symbol, a
       }),
     ];
   });
-  return { tx: txs[0], quote: q };
+  return { tx: txs[0], quote: q, snapshot };
 }
 
 // Parent-only: move cash into or out of an account.

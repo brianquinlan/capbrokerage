@@ -60,6 +60,8 @@ Run 'Granting Firestore access'
 $tz = if ($cfg['APP_TIMEZONE']) { $cfg['APP_TIMEZONE'] } else { 'America/Los_Angeles' }
 # "^;^" tells gcloud to split on ";" so ADMIN_EMAILS can contain commas.
 $vars = "^;^SPREADSHEET_ID=$($cfg['SPREADSHEET_ID']);GOOGLE_CLIENT_ID=$($cfg['GOOGLE_CLIENT_ID']);ADMIN_EMAILS=$($cfg['ADMIN_EMAILS']);SESSION_SECRET=$($cfg['SESSION_SECRET']);APP_TIMEZONE=$tz"
+# Trade confirmation emails (blank SMTP_HOST = off).
+foreach ($k in 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM', 'MAIL_BCC') { $vars += ";$k=$($cfg[$k])" }
 
 gcloud run deploy $service --source $PSScriptRoot --region $region --service-account $sa `
   --allow-unauthenticated --max-instances 3 --min-instances 0 --memory 512Mi --cpu 1 `

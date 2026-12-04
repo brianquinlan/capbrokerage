@@ -7,8 +7,10 @@ import { MarketData } from '../src/quotes.js';
 import { makeSessionCookie } from '../src/auth.js';
 import { demoLegacyTabs } from '../src/demo.js';
 import { round2 } from '../src/util.js';
+import { MemoryMailer } from '../src/mail.js';
+import { config } from '../src/config.js';
 
-let server, base, store, market, mirror;
+let server, base, store, market, mirror, mailer;
 
 const dep = (time, amount) => ({ id: 'D' + time, time, type: 'DEPOSIT', amount, by: 'mom@example.com' });
 
@@ -36,7 +38,8 @@ before(async () => {
   market = new MarketData('mock');
   market.provider.incomeTable = {}; // no made-up dividends unless a test adds them
   mirror = new MemoryMirror({ legacy: demoLegacyTabs() });
-  const app = createApp({ store, market, mirror });
+  mailer = new MemoryMailer();
+  const app = createApp({ store, market, mirror, mailer });
   await new Promise((r) => (server = app.listen(0, r)));
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
@@ -95,6 +98,47 @@ test('buy, then sell everything', async () => {
   p = await json(get('/accounts/Kid/portfolio', 'kid@example.com'));
   assert.equal(p.positions.length, 0);
   assert.ok(p.cash > 49.9 && p.cash < 50.1);
+});
+
+test("a kid's trade emails them a confirmation, with a blind copy to the parents", async () => {
+  const saved = config.mailBcc;
+  config.mailBcc = ['mom@example.com'];
+  try {
+    mailer.sent.length = 0;
+    assert.equal((await post('/accounts/Kid/trades', 'kid@example.com', { side: 'buy', symbol: 'VTI', amount: 5 })).status, 200);
+    assert.equal(mailer.sent.length, 1);
+    const m = mailer.sent[0];
+    assert.equal(m.to, 'kid@example.com');
+    assert.deepEqual(m.bcc, ['mom@example.com']);
+    assert.equal(m.subject, 'Trade confirmation: You bought $5.00 of VTI');
+    assert.match(m.html, /Order filled/);
+    assert.match(m.html, /Vanguard Total Stock Market/);
+    assert.ok(m.attachments.some((a) => a.cid === 'cap-logo') && m.html.includes('cid:cap-logo'));
+    assert.match(m.text, /Cash available to invest: +\$45\.00/);
+
+    // A parent trading in the kid's account doesn't send one.
+    assert.equal((await post('/accounts/Kid/trades', 'mom@example.com', { side: 'sell', symbol: 'VTI', all: true })).status, 200);
+    assert.equal(mailer.sent.length, 1);
+  } finally {
+    config.mailBcc = saved;
+  }
+});
+
+test('a failing email never fails the trade', async () => {
+  const send = mailer.send;
+  mailer.send = async () => {
+    throw new Error('SMTP is down');
+  };
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    assert.equal((await post('/accounts/Kid/trades', 'kid@example.com', { side: 'buy', symbol: 'VTI', amount: 1 })).status, 200);
+    assert.equal((await post('/accounts/Kid/trades', 'kid@example.com', { side: 'sell', symbol: 'VTI', all: true })).status, 200);
+    await new Promise((r) => setTimeout(r, 10));
+  } finally {
+    mailer.send = send;
+    console.error = quiet;
+  }
 });
 
 test('two buys at once cannot spend the same cash', async () => {

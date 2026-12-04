@@ -12,14 +12,18 @@ import { placeTrade, transferCash, adjustAccount, recordSplits, recordIncome } f
 import { getSetupStatus, importOpeningBalances, rebuildAccount, saveUser, deleteUser, scheduleMirror, syncMirrorNow } from './setup.js';
 import { HttpError, normalizeSymbol, dayOf, wallToMs, nowWallClock } from './util.js';
 import { demoStore, demoMirror } from './demo.js';
+import { createMailer, sendTradeConfirmation, MemoryMailer } from './mail.js';
+import { LOGO_CID } from './confirmation.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp({ store, market, mirror } = {}) {
+// mailer: pass null to turn emails off.
+export function createApp({ store, market, mirror, mailer } = {}) {
   const demo = config.store === 'memory';
   store ??= demo ? demoStore() : new FirestoreStore({ databaseId: config.firestoreDatabase || undefined });
   mirror ??= demo ? demoMirror() : config.spreadsheetId ? new SheetsMirror(config.spreadsheetId) : null;
   market ??= new MarketData(config.quotes);
+  if (mailer === undefined) mailer = createMailer({ demo });
   const directory = new Directory(store);
   const ctx = { store, market, mirror, directory };
   const changed = () => scheduleMirror(ctx);
@@ -40,6 +44,22 @@ export function createApp({ store, market, mirror } = {}) {
   });
 
   app.get('/healthz', (req, res) => res.send('ok'));
+
+  // Local development: shows the latest email that would have been sent (?n= for older ones).
+  if ((demo || config.devLogin) && mailer instanceof MemoryMailer) {
+    app.get('/dev/email', (req, res) => {
+      const n = req.query.n != null ? Number(req.query.n) : mailer.sent.length - 1;
+      const m = mailer.sent[n];
+      if (!m) return res.type('text').send('No emails yet. Sign in as a kid, buy or sell something, then reload this page.');
+      const logo = m.attachments.find((a) => a.cid === LOGO_CID);
+      const esc = (v) => String(v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+      const from = typeof m.from === 'string' ? m.from : `${m.from.name} <${m.from.address || 'set MAIL_FROM or SMTP_USER'}>`;
+      const older = n > 0 ? ` · <a href="/dev/email?n=${n - 1}">older</a>` : '';
+      const info = `<div style="font:13px/1.6 ui-monospace,monospace;background:#fff8d6;border-bottom:1px solid #e6d98a;padding:10px 16px;">
+        <b>Not sent (dev preview ${n + 1} of ${mailer.sent.length}${older})</b><br>From: ${esc(from)}<br>To: ${esc(m.to)}<br>Bcc: ${esc([].concat(m.bcc || []).join(', ') || '(none)')}<br>Subject: ${esc(m.subject)}</div>`;
+      res.send(m.html.replace(/<body[^>]*>/, (body) => body + info).replace(`cid:${LOGO_CID}`, `data:image/png;base64,${logo.content.toString('base64')}`));
+    });
+  }
   app.use(express.static(path.join(here, '..', 'public'), { maxAge: config.production ? '10m' : 0 }));
 
   const api = express.Router();
@@ -173,8 +193,12 @@ export function createApp({ store, market, mirror } = {}) {
 
   api.post('/accounts/:account/trades', async (req, res) => {
     const { side, symbol, amount, all } = req.body || {};
-    const result = await placeTrade({ store, market, user: req.user, account: req.account, side, symbol, amount, all: Boolean(all) });
+    const { snapshot, ...result } = await placeTrade({ store, market, user: req.user, account: req.account, side, symbol, amount, all: Boolean(all) });
     changed();
+    // Kids get a confirmation email for each trade they make (parents get a blind copy).
+    if (req.user.role === 'child') {
+      sendTradeConfirmation(mailer, { user: req.user, account: req.account, tx: result.tx, quote: result.quote, snapshot, appUrl: `${req.protocol}://${req.get('host')}` });
+    }
     res.json(result);
   });
 
